@@ -7,6 +7,7 @@
   <title>CRACK</title>
   <link rel="shortcut icon" href="TemplateData/favicon.ico">
   <link rel="stylesheet" href="TemplateData/style.css?v=zaddy1">
+  <link rel="stylesheet" href="TemplateData/crack-room-dialog.css?v=1">
 </head>
 <body>
   <main id="unity-container">
@@ -15,6 +16,7 @@
   </main>
   <script src="TemplateData/zaddy-intro.js?v=2"></script>
   <script src="StreamingAssets/cloud-voice.js?v=auto1"></script>
+  <script src="TemplateData/crack-room-dialog.js?v=1"></script>
   <script>
     (() => {
       const canvas = document.querySelector('#unity-canvas');
@@ -63,7 +65,7 @@
         if (!('serviceWorker' in navigator)) {
           throw new Error("Open this build on an HTTPS website or a localhost server.");
         }
-        const source = new URL('./parts-sw.js?v=d1a1cfa2c8bb4cbb', document.baseURI);
+        const source = new URL('./parts-sw.js?v=f7697c6c90eb6661', document.baseURI);
         return new Promise((resolve, reject) => {
           function finish() {
             if (navigator.serviceWorker.controller?.scriptURL !== source.href) return;
@@ -96,7 +98,8 @@
                 publishedPercent = percent;
                 window.dispatchEvent(new CustomEvent('game-load-progress', {detail: progress}));
               }
-            }).then(() => {
+            }).then((instance) => {
+              window.CRACKUnity = instance;
               if (!launchFailed) window.dispatchEvent(new Event('game-ready'));
             }).catch(fail);
           } catch (error) { fail(error); }
