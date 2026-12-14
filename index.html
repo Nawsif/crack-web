@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111111">
   <title>CRACK</title>
   <link rel="shortcut icon" href="TemplateData/favicon.ico">
-  <link rel="stylesheet" href="TemplateData/style.css?v=zaddy1">
+  <link rel="stylesheet" href="TemplateData/style.css?v=zaddy2">
   <link rel="stylesheet" href="TemplateData/crack-room-dialog.css?v=1">
 </head>
 <body>
@@ -14,14 +14,51 @@
     <canvas id="unity-canvas" tabindex="-1" aria-label="CRACK game"></canvas>
     <div id="unity-warning" role="status" hidden></div>
   </main>
-  <script src="TemplateData/zaddy-intro.js?v=2"></script>
+  <script src="TemplateData/zaddy-intro.js?v=3"></script>
+  <script src="TemplateData/crack-mouse.js?v=1"></script>
   <script src="StreamingAssets/cloud-voice.js?v=auto1"></script>
   <script src="TemplateData/crack-room-dialog.js?v=1"></script>
   <script>
     (() => {
       const canvas = document.querySelector('#unity-canvas');
       const banner = document.querySelector('#unity-warning');
-      let launchFailed = false;
+      let launchFailed = false, launchReady = false, expectedBytes = 0;
+      const browserBytes = new Map(), unityBytes = {};
+      const startupFiles = new Map([['dataUrl','Build/WebBuild.data'], ['codeUrl','Build/WebBuild.wasm']]);
+      let progressKey = '';
+      function publishBytes() {
+        if (launchFailed || launchReady) return;
+        let done = 0, known = 0;
+        for (const [key, file] of startupFiles) {
+          const fromWorker = browserBytes.get(file);
+          const fromUnity = unityBytes[key];
+          const size = fromWorker?.size || (fromUnity?.lengthComputable ? fromUnity.total : 0) || 0;
+          const loaded = Math.max(fromWorker?.loaded || 0, fromUnity?.loaded || 0);
+          done += size ? Math.min(size, loaded) : loaded;
+          if (size) known += size;
+        }
+        const total = expectedBytes || (startupFiles.size === Array.from(startupFiles.keys()).filter(k => unityBytes[k]?.lengthComputable).length ? known : 0);
+        if (!total) return;
+        const signature = Math.round(done / 1048576) + ':' + total + ':' + (done >= total);
+        if (progressKey === signature) return;
+        progressKey = signature;
+        window.dispatchEvent(new CustomEvent('game-load-bytes', {detail:{loaded:Math.min(done,total),total}}));
+      }
+      function receiveBytes(event) {
+        const m = event.data;
+        if (event.source !== navigator.serviceWorker.controller || m?.type !== 'crack-load-bytes' ||
+            ![...startupFiles.values()].includes(m.asset) || !Number.isFinite(m.loaded) ||
+            !Number.isFinite(m.total) || !Number.isFinite(m.size) ||
+            m.loaded < 0 || m.size < m.loaded || m.total < m.size) return;
+        expectedBytes = m.total;
+        const prior = browserBytes.get(m.asset);
+        if (!prior || m.loaded >= prior.loaded) browserBytes.set(m.asset,m);
+        publishBytes();
+      }
+      navigator.serviceWorker?.addEventListener('message', receiveBytes);
+      function stopTracking() {
+        navigator.serviceWorker?.removeEventListener('message', receiveBytes);
+      }
 
       function showBanner(message, type) {
         const box = document.createElement('div');
@@ -40,12 +77,14 @@
       function fail(error) {
         if (launchFailed) return;
         launchFailed = true;
+        stopTracking();
         window.dispatchEvent(new Event('game-load-error'));
         showBanner(error?.message || String(error), 'error');
       }
 
       const config = {
         arguments: [],
+        downloadProgress: unityBytes,
         dataUrl: 'Build/WebBuild.data',
         frameworkUrl: 'Build/WebBuild.framework.js',
         codeUrl: 'Build/WebBuild.wasm',
@@ -65,7 +104,7 @@
         if (!('serviceWorker' in navigator)) {
           throw new Error("Open this build on an HTTPS website or a localhost server.");
         }
-        const source = new URL('./parts-sw.js?v=f7697c6c90eb6661', document.baseURI);
+        const source = new URL('./parts-sw.js?v=e5c180ca6bde5ad3', document.baseURI);
         return new Promise((resolve, reject) => {
           function finish() {
             if (navigator.serviceWorker.controller?.scriptURL !== source.href) return;
@@ -93,6 +132,7 @@
           try {
             let publishedPercent = -1;
             createUnityInstance(canvas, config, (progress) => {
+              publishBytes();
               const percent = Math.min(99, Math.floor(progress * 100 + 1e-6));
               if (!launchFailed && Number.isFinite(percent) && percent > publishedPercent) {
                 publishedPercent = percent;
@@ -100,6 +140,8 @@
               }
             }).then((instance) => {
               window.CRACKUnity = instance;
+              launchReady = true;
+              stopTracking();
               if (!launchFailed) window.dispatchEvent(new Event('game-ready'));
             }).catch(fail);
           } catch (error) { fail(error); }

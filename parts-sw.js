@@ -23,10 +23,13 @@ self.addEventListener('fetch', event => {
   const relative = url.pathname.slice(scope.pathname.length);
   const a = self.CRACK_PARTS[relative];
   if (!Object.hasOwn(self.CRACK_PARTS, relative)) return;
-  event.respondWith(serve(request, a));
+  const startup = relative === 'Build/WebBuild.data' || relative === 'Build/WebBuild.wasm';
+  const client = startup && request.method === 'GET' && !request.headers.has('Range') && event.clientId
+    ? self.clients.get(event.clientId) : null;
+  event.respondWith(serve(request, a, client, relative));
 });
 
-function serve(request, a) {
+function serve(request, a, client, relative) {
   const range = byteRange(request.headers.get('Range'), a.size);
   if (!range) return new Response(null, { status: 416, headers: {
     'Content-Range': 'bytes */' + a.size, 'Accept-Ranges': 'bytes'
@@ -40,6 +43,14 @@ function serve(request, a) {
   const stop = new AbortController();
   let index = Math.floor(start / bytes);
   const last = Math.floor(end / bytes);
+  const total = client ? self.CRACK_PARTS['Build/WebBuild.data'].size + self.CRACK_PARTS['Build/WebBuild.wasm'].size : 0;
+  let loaded = 0;
+  function report() {
+    if (!client) return;
+    const snapshot = {type:'crack-load-bytes',asset:relative,loaded,size:a.size,total};
+    client.then(c => { if (c) c.postMessage(snapshot); }).catch(() => {});
+  }
+  report();
   const body = new ReadableStream({
     async pull(controller) {
       try {
@@ -48,7 +59,10 @@ function serve(request, a) {
         if (!result.ok) throw new Error('Missing game part (HTTP ' + result.status + '): ' + result.url);
         const chunk = new Uint8Array(await result.arrayBuffer());
         if (chunk.byteLength !== Math.min(bytes, a.size - at)) throw new Error('Incorrect part size: ' + result.url);
-        controller.enqueue(chunk.subarray(Math.max(0, start - at), Math.min(chunk.byteLength, end - at + 1)));
+        const payload = chunk.subarray(Math.max(0, start - at), Math.min(chunk.byteLength, end - at + 1));
+        controller.enqueue(payload);
+        loaded += payload.byteLength;
+        report();
         if (index > last) controller.close();
       } catch (error) {
         console.error(error);
