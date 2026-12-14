@@ -15,6 +15,29 @@
   const back = modal.querySelector('.cr-room-back');
   const form = modal.querySelector('form');
   let mode = 'join', kind = 'form', count = 0, resetTimer = 0;
+  let joinHits = 0, joinTimer = 0, breaking = false, impact = null;
+  function resetJoin() {
+    clearTimeout(joinTimer);
+    joinHits = 0;
+    breaking = false;
+    impact = null;
+    primary.querySelector('.cr-room-break-fx')?.remove();
+    primary.classList.remove('cr-room-hit', 'cr-room-breaking');
+  }
+  function joinFX(final) {
+    const fx = document.createElement('span');
+    fx.className = 'cr-room-break-fx';
+    fx.setAttribute('aria-hidden','true');
+    const x = impact ?? 96;
+    if (final) {
+      fx.innerHTML = '<i></i><i></i><i></i><i></i>';
+    } else {
+      fx.innerHTML = '<svg viewBox="0 0 200 42" preserveAspectRatio="none"><path d="M '+(x-14)+' 0 l 5 9 -4 6 13 5 -5 6 9 7 -3 9 M '+x+' 20 l 16 -5 9 3 14 -11 M '+(x-5)+' 26 l -18 4 -9 12 M '+(x+4)+' 33 l 18 -3 10 8"></path></svg>';
+    }
+    primary.querySelector('.cr-room-break-fx')?.remove();
+    primary.append(fx);
+    primary.classList.add(final ? 'cr-room-breaking' : 'cr-room-hit');
+  }
   const labelImages = {
     'Host Game':'host-game', 'Join Game':'join-game', 'Back':'back', 'Cancel':'cancel',
     'Copy Code':'copy-code', 'Copied!':'copied', 'Joining…':'joining'
@@ -70,20 +93,24 @@
   function setStatus(text, error=false) {
     status.textContent = String(text || '');
     status.dataset.error = String(error);
+    status.hidden = mode === 'join' && !text;
   }
   function hide() {
     resetCracks();
+    resetJoin();
     code.value = '';
     if (modal.open) modal.close();
     document.querySelector('#unity-canvas')?.focus({preventScroll:true});
   }
   function close() {
+    resetJoin();
     if (!bridge('BrowserRoomClose')) hide();
   }
   function state(next, message, value) {
     const previous = kind;
     kind = next;
     if (mode === 'join') {
+      if (kind !== 'form') resetJoin();
       const pending = kind === 'pending';
       code.readOnly = pending;
       primary.disabled = pending;
@@ -107,6 +134,15 @@
   function open(next) {
     mode = next === 'invite' ? 'invite' : 'join';
     resetCracks();
+    resetJoin();
+    title.hidden = mode === 'join';
+    if (mode === 'join') {
+      modal.removeAttribute('aria-labelledby');
+      modal.setAttribute('aria-label', 'Join Game');
+    } else {
+      modal.removeAttribute('aria-label');
+      modal.setAttribute('aria-labelledby', 'cr-room-heading');
+    }
     label(heading,mode === 'invite' ? 'Host Game' : 'Join Game');
     title.setAttribute('aria-label', 'Crack the '+heading.textContent+' title');
     field.hidden = mode === 'invite';
@@ -117,7 +153,7 @@
     if (document.pointerLockElement) document.exitPointerLock();
     if (!modal.open) modal.showModal();
     state(mode === 'invite' ? 'pending' : 'form',
-      mode === 'invite' ? 'Getting your room code…' : 'Enter the room code from your host.', '');
+      mode === 'invite' ? 'Getting your room code…' : '', '');
     (mode === 'join' ? code : back).focus();
   }
   async function copyCode() {
@@ -142,22 +178,42 @@
       setStatus('Code selected. Press Ctrl+C or ⌘C to copy.', true);
     }
   }
+  primary.addEventListener('click', event => {
+    if (mode !== 'join' || !event.detail) return;
+    const rect = primary.getBoundingClientRect();
+    impact = Math.min(170, Math.max(30, (event.clientX - rect.left) / rect.width * 200));
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (mode === 'invite') { void copyCode(); return; }
-    if (kind === 'pending') return;
+    if (kind === 'pending' || breaking) return;
+    if (++joinHits === 1) {
+      joinFX(false);
+      joinTimer = setTimeout(resetJoin,5000);
+      return;
+    }
     const value = code.value.trim().toLowerCase();
     if (!/^[a-f0-9]{32}$/.test(value)) {
+      resetJoin();
       code.setAttribute('aria-invalid', 'true');
       setStatus('Enter the 32-character code from your host.', true);
       code.focus();
       return;
     }
-    if (!bridge('BrowserRoomJoin', value)) setStatus('The game is still starting. Try again in a moment.', true);
+    clearTimeout(joinTimer);
+    breaking = true;
+    joinFX(true);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    joinTimer = setTimeout(() => {
+      if (!modal.open || mode !== 'join' || !breaking) return;
+      resetJoin();
+      if (!bridge('BrowserRoomJoin', value)) setStatus('The game is still starting. Try again in a moment.', true);
+    },reduce ? 0 : 240);
   });
   code.addEventListener('input', () => {
     code.removeAttribute('aria-invalid');
-    if (status.dataset.error === 'true') setStatus('Enter the room code from your host.');
+    resetJoin();
+    if (status.dataset.error === 'true') setStatus('');
   });
   code.addEventListener('click', () => { if (mode === 'invite') code.select(); });
   title.addEventListener('click', crack);
