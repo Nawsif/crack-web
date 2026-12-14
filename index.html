@@ -13,7 +13,7 @@
     <canvas id="unity-canvas" tabindex="-1" aria-label="CRACK game"></canvas>
     <div id="unity-warning" role="status" hidden></div>
   </main>
-  <script src="TemplateData/zaddy-intro.js?v=1"></script>
+  <script src="TemplateData/zaddy-intro.js?v=2"></script>
   <script src="StreamingAssets/cloud-voice.js?v=auto1"></script>
   <script>
     (() => {
@@ -63,7 +63,7 @@
         if (!('serviceWorker' in navigator)) {
           throw new Error("Open this build on an HTTPS website or a localhost server.");
         }
-        const source = new URL('./parts-sw.js?v=7ef4a713c3f33bee', document.baseURI);
+        const source = new URL('./parts-sw.js?v=d1a1cfa2c8bb4cbb', document.baseURI);
         return new Promise((resolve, reject) => {
           function finish() {
             if (navigator.serviceWorker.controller?.scriptURL !== source.href) return;
@@ -89,7 +89,14 @@
         script.onerror = () => fail('Could not load the game. Reload the page to try again.');
         script.onload = () => {
           try {
-            createUnityInstance(canvas, config).then(() => {
+            let publishedPercent = -1;
+            createUnityInstance(canvas, config, (progress) => {
+              const percent = Math.min(99, Math.floor(progress * 100 + 1e-6));
+              if (!launchFailed && Number.isFinite(percent) && percent > publishedPercent) {
+                publishedPercent = percent;
+                window.dispatchEvent(new CustomEvent('game-load-progress', {detail: progress}));
+              }
+            }).then(() => {
               if (!launchFailed) window.dispatchEvent(new Event('game-ready'));
             }).catch(fail);
           } catch (error) { fail(error); }
